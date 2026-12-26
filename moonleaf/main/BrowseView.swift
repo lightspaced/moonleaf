@@ -15,11 +15,15 @@ struct BrowseView: View {
     @State private var searchQuery = ""
     @State private var chosen_sorting: WHSort = .date_added
     @State private var chosen_order: WHOrder = .desc
+    @State private var chosen_toprange: WHTopRange = .oneMonth
+    @State private var chosen_color: String? = nil
     @State private var chosen_purity: WHPurityStatus = .sfw
     @State private var chosen_categ: WHCategory = .all
     @State private var chosen_prov: Set<WallpaperProvider> = [.wallhaven]
     @State private var selectedResolution: ResolutionFilter = .all
     @State private var activeResolutionFilter: ResolutionFilter = .all
+    @State private var selectedRatio: AspectRatioFilter = .all
+    @State private var activeRatioFilter: AspectRatioFilter = .all
     @State private var currentPage = 1
     @State private var showFilters = false
     @State private var isLoading = false
@@ -28,40 +32,102 @@ struct BrowseView: View {
     @State private var pexelsAPIKey: String = ""
     @State private var showPexelsKeyAlert = false
     @State private var pexelsKeyError = false
-    
+    @State private var showWHKeyAlert = false
+    @State private var whKeyInput = ""
+    @State private var whKeyError = false
+
+    // minimum resolution; sent to wallhaven as `atleast`, applied locally for pexels
     enum ResolutionFilter: String, CaseIterable {
+        case all = "All"
         case hd = "HD"
         case fullHd = "Full HD"
         case wqhd = "WQHD"
         case uhd4k = "4K UHD"
-        case all = "All"
-        
+        case uhd5k = "5K"
+        case uhd6k = "6K"
+        case uhd8k = "8K"
+
         var displayName: String {
             switch self {
-            case .hd: return "HD"
-            case .fullHd: return "Full HD"
-            case .wqhd: return "WQHD"
-            case .uhd4k: return "4K"
             case .all: return NSLocalizedString("filter_resolution_all", comment: "All")
+            case .hd: return "HD (720p+)"
+            case .fullHd: return "Full HD (1080p+)"
+            case .wqhd: return "WQHD (1440p+)"
+            case .uhd4k: return "4K (3840×2160+)"
+            case .uhd5k: return "5K (5120×2880+)"
+            case .uhd6k: return "6K (6016×3384+)"
+            case .uhd8k: return "8K (7680×4320+)"
             }
         }
-        
-        func matches(width: Int, height: Int) -> Bool {
+
+        var minSize: (w: Int, h: Int)? {
             switch self {
-            case .all:
-                return true
-            case .hd:
-                let totalPixels = width * height
-                return totalPixels >= 800_000 && totalPixels < 1_500_000
-            case .fullHd:
-                let totalPixels = width * height
-                return totalPixels >= 1_500_000 && totalPixels < 3_000_000
-            case .wqhd:
-                let totalPixels = width * height
-                return totalPixels >= 3_000_000 && totalPixels < 5_000_000
-            case .uhd4k:
-                let totalPixels = width * height
-                return totalPixels >= 5_000_000
+            case .all: return nil
+            case .hd: return (1280, 720)
+            case .fullHd: return (1920, 1080)
+            case .wqhd: return (2560, 1440)
+            case .uhd4k: return (3840, 2160)
+            case .uhd5k: return (5120, 2880)
+            case .uhd6k: return (6016, 3384)
+            case .uhd8k: return (7680, 4320)
+            }
+        }
+
+        var atleast: String? {
+            guard let s = minSize else { return nil }
+            return "\(s.w)x\(s.h)"
+        }
+
+        // orientation-agnostic so portrait images qualify too
+        func matches(width: Int, height: Int) -> Bool {
+            guard let s = minSize else { return true }
+            return max(width, height) >= s.w && min(width, height) >= s.h
+        }
+    }
+
+    // sent to wallhaven as `ratios`, applied locally for pexels
+    enum AspectRatioFilter: String, CaseIterable {
+        case all = "all"
+        case landscape = "landscape"
+        case portrait = "portrait"
+        case r16x9 = "16x9"
+        case r16x10 = "16x10"
+        case r21x9 = "21x9"
+        case r32x9 = "32x9"
+        case r4x3 = "4x3"
+        case r3x2 = "3x2"
+        case r1x1 = "1x1"
+        case r9x16 = "9x16"
+
+        var displayName: String {
+            switch self {
+            case .all: return NSLocalizedString("filter_resolution_all", comment: "All")
+            case .landscape: return "All Wide"
+            case .portrait: return "All Portrait"
+            case .r16x9: return "16:9"
+            case .r16x10: return "16:10 (MacBook)"
+            case .r21x9: return "21:9 (Ultrawide)"
+            case .r32x9: return "32:9 (Super Ultrawide)"
+            case .r4x3: return "4:3"
+            case .r3x2: return "3:2"
+            case .r1x1: return "1:1"
+            case .r9x16: return "9:16 (Phone)"
+            }
+        }
+
+        var ratios: String? { self == .all ? nil : rawValue }
+
+        func matches(width: Int, height: Int) -> Bool {
+            guard width > 0, height > 0 else { return true }
+            let r = Double(width) / Double(height)
+            switch self {
+            case .all: return true
+            case .landscape: return r > 1.0
+            case .portrait: return r < 1.0
+            default:
+                let parts = rawValue.split(separator: "x").compactMap { Double($0) }
+                guard parts.count == 2 else { return true }
+                return abs(r - parts[0] / parts[1]) / (parts[0] / parts[1]) < 0.03
             }
         }
     }
@@ -97,6 +163,7 @@ struct BrowseView: View {
         }
         .onAppear {
             loadPexelsAPIKey()
+            WHServ.loadAPIKey()
             if WHServ.wallpapers.isEmpty && pexelsServ.videos.isEmpty {
                 loadWallpapers()
             }
@@ -131,8 +198,41 @@ struct BrowseView: View {
         } message: {
             Text("The API key you entered appeared to be invalid. Please check and try again.")
         }
+        .alert("Wallhaven API Key", isPresented: $showWHKeyAlert) {
+            TextField("Enter API Key", text: $whKeyInput)
+            Button("Save") {
+                let keyToTry = whKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                WHServ.validateAPIKey(keyToTry) { isValid in
+                    DispatchQueue.main.async {
+                        whKeyInput = ""
+                        if isValid {
+                            WHServ.saveAPIKey(keyToTry)
+                            currentPage = 1
+                            loadWallpapers()
+                        } else {
+                            whKeyError = true
+                        }
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                whKeyInput = ""
+                chosen_purity = .sfw
+                loadWallpapers()
+            }
+        } message: {
+            Text("NSFW results need your Wallhaven API key (wallhaven.cc → Settings → Account).")
+        }
+        .alert("Invalid API Key", isPresented: $whKeyError) {
+            Button("OK", role: .cancel) {
+                chosen_purity = .sfw
+                loadWallpapers()
+            }
+        } message: {
+            Text("Wallhaven rejected that API key. Please check and try again.")
+        }
     }
-    
+
     private func loadPexelsAPIKey() {
         let configDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/moonleaf")
         let keyFile = configDir.appendingPathComponent("pexels_api_key.txt")
@@ -213,8 +313,10 @@ struct BrowseView: View {
             .buttonStyle(PlainButtonStyle())
             .popover(isPresented: $showFilters) {
                 filtersView
-                    .frame(width: 300)
-                    .padding()
+                    .labelsHidden()
+                    .frame(width: 440)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(20)
             }
         }
     }
@@ -229,9 +331,10 @@ struct BrowseView: View {
                     .font(Font(font_loader.regular(size: 12)))
                     .foregroundColor(.secondary)
                 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 8) {
+                HStack(spacing: 8) {
                     ForEach(WallpaperProvider.allCases, id: \.self) { provider in
                         providerToggle(provider: provider)
+                            .frame(maxWidth: .infinity)
                     }
                 }
             }
@@ -260,7 +363,7 @@ struct BrowseView: View {
                             Text(purity.displayName).tag(purity)
                         }
                     }
-                    .pickerStyle(SegmentedPickerStyle())
+                    .pickerStyle(MenuPickerStyle())
                 }
             }
             
@@ -274,7 +377,20 @@ struct BrowseView: View {
                         Text(resolution.displayName).tag(resolution)
                     }
                 }
-                .pickerStyle(SegmentedPickerStyle())
+                .pickerStyle(MenuPickerStyle())
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Aspect Ratio")
+                    .font(Font(font_loader.regular(size: 12)))
+                    .foregroundColor(.secondary)
+
+                Picker("", selection: $selectedRatio) {
+                    ForEach(AspectRatioFilter.allCases, id: \.self) { ratio in
+                        Text(ratio.displayName).tag(ratio)
+                    }
+                }
+                .pickerStyle(MenuPickerStyle())
             }
             
             VStack(alignment: .leading, spacing: 12) {
@@ -294,13 +410,36 @@ struct BrowseView: View {
                     Text(NSLocalizedString("browse_asc", comment: "Ascending")).tag(WHOrder.asc)
                 }
                 .pickerStyle(SegmentedPickerStyle())
+                
+                if chosen_sorting == .toplist {
+                    Picker("", selection: $chosen_toprange) {
+                        ForEach(WHTopRange.allCases, id: \.self) { range in
+                            Text(range.displayName).tag(range)
+                        }
+                    }
+                    .pickerStyle(SegmentedPickerStyle())
+                }
+            }
+            
+            if chosen_prov.contains(.wallhaven) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Colour")
+                        .font(Font(font_loader.regular(size: 12)))
+                        .foregroundColor(.secondary)
+                    colorSwatches
+                }
             }
             
             Button(action: {
                 activeResolutionFilter = selectedResolution
+                activeRatioFilter = selectedRatio
                 currentPage = 1
-                loadWallpapers()
                 showFilters = false
+                if chosen_prov.contains(.wallhaven) && chosen_purity.requiresAPIKey && !WHServ.hasAPIKey {
+                    showWHKeyAlert = true
+                } else {
+                    loadWallpapers()
+                }
             }) {
                 Text(NSLocalizedString("browse_apply", comment: "Apply Filters"))
                     .frame(maxWidth: .infinity)
@@ -308,6 +447,48 @@ struct BrowseView: View {
             }
             .buttonStyle(.borderedProminent)
         }
+    }
+    
+    private var colorSwatches: some View {
+        let options: [String?] = [nil] + WHColors.palette
+        let rows = stride(from: 0, to: options.count, by: 10).map {
+            Array(options[$0..<min($0 + 10, options.count)])
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(rows.indices, id: \.self) { r in
+                HStack(spacing: 6) {
+                    ForEach(rows[r].indices, id: \.self) { i in
+                        colorSwatch(rows[r][i])
+                    }
+                }
+            }
+        }
+    }
+    
+    private func colorSwatch(_ hex: String?) -> some View {
+        let selected = chosen_color == hex
+        return Button(action: { chosen_color = hex }) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(hex.map { WHColors.color($0) } ?? Color.clear)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(.primary.opacity(0.2), lineWidth: 1)
+                    }
+                if hex == nil {
+                    Image(systemName: "nosign")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                }
+                if selected {
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(Color.accentColor, lineWidth: 3)
+                }
+            }
+            .frame(width: 34, height: 26)
+        }
+        .buttonStyle(PlainButtonStyle())
+        .help(hex.map { "#\($0)" } ?? "Any colour")
     }
     
     private func providerToggle(provider: WallpaperProvider) -> some View {
@@ -361,6 +542,7 @@ struct BrowseView: View {
         }
         return items.filter { item in
             activeResolutionFilter.matches(width: item.width, height: item.height)
+                && activeRatioFilter.matches(width: item.width, height: item.height)
         }
     }
     
@@ -400,6 +582,10 @@ struct BrowseView: View {
                 order: chosen_order,
                 purity: chosen_purity,
                 category: chosen_categ,
+                atleast: activeResolutionFilter.atleast,
+                ratios: activeRatioFilter.ratios,
+                topRange: chosen_sorting == .toplist ? chosen_toprange : nil,
+                colors: chosen_color,
                 page: currentPage
             ) {
                 group.leave()
@@ -439,6 +625,10 @@ struct BrowseView: View {
                 order: chosen_order,
                 purity: chosen_purity,
                 category: chosen_categ,
+                atleast: activeResolutionFilter.atleast,
+                ratios: activeRatioFilter.ratios,
+                topRange: chosen_sorting == .toplist ? chosen_toprange : nil,
+                colors: chosen_color,
                 page: currentPage
             )
         }
@@ -823,7 +1013,27 @@ class WHService: ObservableObject {
             apiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
-    
+
+    var hasAPIKey: Bool { !apiKey.isEmpty }
+
+    func validateAPIKey(_ key: String, completion: @escaping (Bool) -> Void) {
+        var request = URLRequest(url: URL(string: "https://wallhaven.cc/api/v1/settings")!)
+        request.addValue(key, forHTTPHeaderField: "X-API-Key")
+        URLSession.shared.dataTask(with: request) { _, response, _ in
+            completion((response as? HTTPURLResponse)?.statusCode == 200)
+        }.resume()
+    }
+
+    func saveAPIKey(_ key: String) {
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local/share/macpaper")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let keyFile = dir.appendingPathComponent("WH_API_KEY")
+        try? key.write(to: keyFile, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyFile.path)
+        apiKey = key
+    }
+
     
     func searchWallpapers(
         query: String? = nil,
@@ -831,6 +1041,10 @@ class WHService: ObservableObject {
         order: WHOrder = .desc,
         purity: WHPurityStatus = .sfw,
         category: WHCategory = .all,
+        atleast: String? = nil,
+        ratios: String? = nil,
+        topRange: WHTopRange? = nil,
+        colors: String? = nil,
         page: Int = 1,
         completion: (() -> Void)? = nil
     ) {
@@ -845,6 +1059,18 @@ class WHService: ObservableObject {
         queryItems.append(URLQueryItem(name: "order", value: order.rawValue))
         queryItems.append(URLQueryItem(name: "purity", value: purity.rawValue))
         queryItems.append(URLQueryItem(name: "categories", value: category.rawValue))
+        if let atleast = atleast {
+            queryItems.append(URLQueryItem(name: "atleast", value: atleast))
+        }
+        if let ratios = ratios {
+            queryItems.append(URLQueryItem(name: "ratios", value: ratios))
+        }
+        if let topRange = topRange {
+            queryItems.append(URLQueryItem(name: "topRange", value: topRange.rawValue))
+        }
+        if let colors = colors {
+            queryItems.append(URLQueryItem(name: "colors", value: colors))
+        }
         queryItems.append(URLQueryItem(name: "page", value: "\(page)"))
         
         if sorting == .random, let seed = currentSeed {
@@ -889,6 +1115,10 @@ class WHService: ObservableObject {
         order: WHOrder = .desc,
         purity: WHPurityStatus = .sfw,
         category: WHCategory = .all,
+        atleast: String? = nil,
+        ratios: String? = nil,
+        topRange: WHTopRange? = nil,
+        colors: String? = nil,
         page: Int
     ) {
         var components = URLComponents(string: baseURL)!
@@ -902,6 +1132,18 @@ class WHService: ObservableObject {
         queryItems.append(URLQueryItem(name: "order", value: order.rawValue))
         queryItems.append(URLQueryItem(name: "purity", value: purity.rawValue))
         queryItems.append(URLQueryItem(name: "categories", value: category.rawValue))
+        if let atleast = atleast {
+            queryItems.append(URLQueryItem(name: "atleast", value: atleast))
+        }
+        if let ratios = ratios {
+            queryItems.append(URLQueryItem(name: "ratios", value: ratios))
+        }
+        if let topRange = topRange {
+            queryItems.append(URLQueryItem(name: "topRange", value: topRange.rawValue))
+        }
+        if let colors = colors {
+            queryItems.append(URLQueryItem(name: "colors", value: colors))
+        }
         queryItems.append(URLQueryItem(name: "page", value: "\(page)"))
         
         if sorting == .random, let seed = currentSeed {
@@ -1140,6 +1382,27 @@ struct WHMeta: Codable {
     let total: Int
     let query: String?
     let seed: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case current_page, last_page, per_page, total, query, seed
+    }
+
+    // authenticated requests return per_page as a string ("24"), and tag
+    // searches return query as an object, so decode those leniently
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func flexInt(_ key: CodingKeys) -> Int {
+            if let v = try? c.decode(Int.self, forKey: key) { return v }
+            if let s = try? c.decode(String.self, forKey: key), let v = Int(s) { return v }
+            return 0
+        }
+        current_page = flexInt(.current_page)
+        last_page = flexInt(.last_page)
+        per_page = flexInt(.per_page)
+        total = flexInt(.total)
+        query = try? c.decode(String.self, forKey: .query)
+        seed = try? c.decode(String.self, forKey: .seed)
+    }
 }
 
 enum WHSort: String, CaseIterable {
@@ -1162,19 +1425,73 @@ enum WHSort: String, CaseIterable {
     }
 }
 
+// only honoured when sorting == toplist
+enum WHTopRange: String, CaseIterable {
+    case oneDay = "1d"
+    case threeDays = "3d"
+    case oneWeek = "1w"
+    case oneMonth = "1M"
+    case threeMonths = "3M"
+    case sixMonths = "6M"
+    case oneYear = "1y"
+    
+    var displayName: String {
+        switch self {
+        case .oneDay: return "1D"
+        case .threeDays: return "3D"
+        case .oneWeek: return "1W"
+        case .oneMonth: return "1M"
+        case .threeMonths: return "3M"
+        case .sixMonths: return "6M"
+        case .oneYear: return "1Y"
+        }
+    }
+}
+
+// the fixed palette wallhaven's `colors` filter accepts
+enum WHColors {
+    static let palette = [
+        "660000", "990000", "cc0000", "cc3333", "ea4c88", "993399", "663399", "333399", "0066cc",
+        "0099cc", "66cccc", "77cc33", "669900", "336600", "666600", "999900", "cccc33", "ffff00",
+        "ffcc33", "ff9900", "ff6600", "cc6633", "996633", "663300", "000000", "999999", "cccccc",
+        "ffffff", "424153"
+    ]
+    
+    static func color(_ hex: String) -> Color {
+        let v = Int(hex, radix: 16) ?? 0
+        return Color(red: Double((v >> 16) & 0xff) / 255,
+                     green: Double((v >> 8) & 0xff) / 255,
+                     blue: Double(v & 0xff) / 255)
+    }
+}
+
 enum WHOrder: String {
     case desc = "desc"
     case asc = "asc"
 }
 
+// wallhaven purity bitmask: sfw / sketchy / nsfw
 enum WHPurityStatus: String, CaseIterable {
     case sfw = "100"
-    
+    case sketchy = "010"
+    case nsfw = "001"
+    case sfwSketchy = "110"
+    case sketchyNsfw = "011"
+    case all = "111"
+
     var displayName: String {
         switch self {
         case .sfw: return "SFW"
+        case .sketchy: return "Sketchy"
+        case .nsfw: return "NSFW"
+        case .sfwSketchy: return "SFW + Sketchy"
+        case .sketchyNsfw: return "Sketchy + NSFW"
+        case .all: return "All"
         }
     }
+
+    // wallhaven only returns nsfw results for requests carrying an api key
+    var requiresAPIKey: Bool { rawValue.hasSuffix("1") }
 }
 
 enum WHCategory: String, CaseIterable {
