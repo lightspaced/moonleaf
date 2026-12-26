@@ -112,7 +112,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        status_item?.menu = sb_item_menu()
+        // left click opens the manager; right/ctrl-click shows the menu
+        status_item?.button?.target = self
+        status_item?.button?.action = #selector(sb_item_clicked(_:))
+        status_item?.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    }
+
+    @objc func sb_item_clicked(_ sender: NSStatusBarButton) {
+        guard let event = NSApp.currentEvent else { return show_manager() }
+        let wantsMenu = event.type == .rightMouseUp || event.modifierFlags.contains(.control)
+        if wantsMenu, let item = status_item {
+            // attach only for this click so the next left click opens the manager again
+            item.menu = sb_item_menu()
+            item.button?.performClick(nil)
+            item.menu = nil
+        } else {
+            show_manager()
+        }
     }
 
     func remove_sb_item() {
@@ -307,9 +323,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard let wallpaper = sender.representedObject as? endup_wp else { return }
         let service = macpaperService()
         service.set_wp(wallpaper)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            self.status_item?.menu = self.sb_item_menu()
-        }
     }
 
     @objc func toggle_launchAgent() {
@@ -318,17 +331,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let is_agent_enabled = FileManager.default.fileExists(atPath: launchAgent.path)
         let service = macpaperService()
         service.wp_doPersist(!is_agent_enabled)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            self.status_item?.menu = self.sb_item_menu()
-        }
     }
 
     @objc func unset_wp() {
         let service = macpaperService()
         service.unset_wp()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            self.status_item?.menu = self.sb_item_menu()
-        }
     }
 
     @objc func open_manager() { show_mwin() }
@@ -370,9 +377,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func refresh_wallpapers() {
         let service = macpaperService()
         service.fetch_wallpapers()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            self.status_item?.menu = self.sb_item_menu()
-        }
     }
 
     @objc func show_about() {
