@@ -49,6 +49,24 @@
 "browse_provider" = "";
 "browse_wallhaven" = "";
 "browse_local" = "";
+"browse_aspect_ratio" = "";
+"browse_color" = "";
+"browse_color_any" = "";
+"ratio_landscape" = "";
+"ratio_portrait" = "";
+"ratio_ultrawide" = "";
+"ratio_super_ultrawide" = "";
+"ratio_phone" = "";
+"toprange_1d" = "";
+"toprange_3d" = "";
+"toprange_1w" = "";
+"toprange_1m" = "";
+"toprange_3m" = "";
+"toprange_6m" = "";
+"toprange_1y" = "";
+"purity_sketchy" = "";
+"browse_wh_key_needed" = "";
+"browse_wh_key_rejected" = "";
 
 "sort_date" = "";
 "sort_relevance" = "";

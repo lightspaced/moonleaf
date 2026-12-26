@@ -102,16 +102,16 @@ struct BrowseView: View {
         var displayName: String {
             switch self {
             case .all: return NSLocalizedString("filter_resolution_all", comment: "All")
-            case .landscape: return "All Wide"
-            case .portrait: return "All Portrait"
+            case .landscape: return NSLocalizedString("ratio_landscape", comment: "All Wide")
+            case .portrait: return NSLocalizedString("ratio_portrait", comment: "All Portrait")
             case .r16x9: return "16:9"
             case .r16x10: return "16:10 (MacBook)"
-            case .r21x9: return "21:9 (Ultrawide)"
-            case .r32x9: return "32:9 (Super Ultrawide)"
+            case .r21x9: return "21:9 (" + NSLocalizedString("ratio_ultrawide", comment: "Ultrawide") + ")"
+            case .r32x9: return "32:9 (" + NSLocalizedString("ratio_super_ultrawide", comment: "Super Ultrawide") + ")"
             case .r4x3: return "4:3"
             case .r3x2: return "3:2"
             case .r1x1: return "1:1"
-            case .r9x16: return "9:16 (Phone)"
+            case .r9x16: return "9:16 (" + NSLocalizedString("ratio_phone", comment: "Phone") + ")"
             }
         }
 
@@ -198,9 +198,9 @@ struct BrowseView: View {
         } message: {
             Text("The API key you entered appeared to be invalid. Please check and try again.")
         }
-        .alert("Wallhaven API Key", isPresented: $showWHKeyAlert) {
-            TextField("Enter API Key", text: $whKeyInput)
-            Button("Save") {
+        .alert(NSLocalizedString("settings_api_key", comment: "Wallhaven API Key"), isPresented: $showWHKeyAlert) {
+            TextField(NSLocalizedString("settings_enter_api_key", comment: "Enter API Key"), text: $whKeyInput)
+            Button(NSLocalizedString("browse_save", comment: "Save")) {
                 let keyToTry = whKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
                 WHServ.validateAPIKey(keyToTry) { isValid in
                     DispatchQueue.main.async {
@@ -215,21 +215,21 @@ struct BrowseView: View {
                     }
                 }
             }
-            Button("Cancel", role: .cancel) {
+            Button(NSLocalizedString("browse_cancel", comment: "Cancel"), role: .cancel) {
                 whKeyInput = ""
                 chosen_purity = .sfw
                 loadWallpapers()
             }
         } message: {
-            Text("NSFW results need your Wallhaven API key (wallhaven.cc → Settings → Account).")
+            Text(NSLocalizedString("browse_wh_key_needed", comment: "Wallhaven API key needed for NSFW"))
         }
-        .alert("Invalid API Key", isPresented: $whKeyError) {
+        .alert(NSLocalizedString("settings_invalid_api_key", comment: "Invalid API key"), isPresented: $whKeyError) {
             Button("OK", role: .cancel) {
                 chosen_purity = .sfw
                 loadWallpapers()
             }
         } message: {
-            Text("Wallhaven rejected that API key. Please check and try again.")
+            Text(NSLocalizedString("browse_wh_key_rejected", comment: "Wallhaven rejected the API key"))
         }
     }
 
@@ -381,7 +381,7 @@ struct BrowseView: View {
             }
 
             VStack(alignment: .leading, spacing: 12) {
-                Text("Aspect Ratio")
+                Text(NSLocalizedString("browse_aspect_ratio", comment: "Aspect Ratio"))
                     .font(Font(font_loader.regular(size: 12)))
                     .foregroundColor(.secondary)
 
@@ -423,7 +423,7 @@ struct BrowseView: View {
             
             if chosen_prov.contains(.wallhaven) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Colour")
+                    Text(NSLocalizedString("browse_color", comment: "Colour"))
                         .font(Font(font_loader.regular(size: 12)))
                         .foregroundColor(.secondary)
                     colorSwatches
@@ -488,7 +488,7 @@ struct BrowseView: View {
             .frame(width: 34, height: 26)
         }
         .buttonStyle(PlainButtonStyle())
-        .help(hex.map { "#\($0)" } ?? "Any colour")
+        .help(hex.map { "#\($0)" } ?? NSLocalizedString("browse_color_any", comment: "Any colour"))
     }
     
     private func providerToggle(provider: WallpaperProvider) -> some View {
@@ -1437,13 +1437,13 @@ enum WHTopRange: String, CaseIterable {
     
     var displayName: String {
         switch self {
-        case .oneDay: return "1D"
-        case .threeDays: return "3D"
-        case .oneWeek: return "1W"
-        case .oneMonth: return "1M"
-        case .threeMonths: return "3M"
-        case .sixMonths: return "6M"
-        case .oneYear: return "1Y"
+        case .oneDay: return NSLocalizedString("toprange_1d", comment: "1D")
+        case .threeDays: return NSLocalizedString("toprange_3d", comment: "3D")
+        case .oneWeek: return NSLocalizedString("toprange_1w", comment: "1W")
+        case .oneMonth: return NSLocalizedString("toprange_1m", comment: "1M")
+        case .threeMonths: return NSLocalizedString("toprange_3m", comment: "3M")
+        case .sixMonths: return NSLocalizedString("toprange_6m", comment: "6M")
+        case .oneYear: return NSLocalizedString("toprange_1y", comment: "1Y")
         }
     }
 }
@@ -1482,11 +1482,11 @@ enum WHPurityStatus: String, CaseIterable {
     var displayName: String {
         switch self {
         case .sfw: return "SFW"
-        case .sketchy: return "Sketchy"
+        case .sketchy: return NSLocalizedString("purity_sketchy", comment: "Sketchy")
         case .nsfw: return "NSFW"
-        case .sfwSketchy: return "SFW + Sketchy"
-        case .sketchyNsfw: return "Sketchy + NSFW"
-        case .all: return "All"
+        case .sfwSketchy: return "SFW + " + NSLocalizedString("purity_sketchy", comment: "Sketchy")
+        case .sketchyNsfw: return NSLocalizedString("purity_sketchy", comment: "Sketchy") + " + NSFW"
+        case .all: return NSLocalizedString("purity_all", comment: "All")
         }
     }
 
